@@ -1,0 +1,6 @@
+:root {
+  --bg:#201611; --surface:#29201a; --ink:#f2d9c1; --muted:#c7a98f; --line:#4a362b;
+  --accent:#eaaa80; --accent-soft:#624333; --warning:#e6c46d; --button-text:#201611;
+  --font-ui:"Hiragino Sans GB", "Avenir Next", sans-serif; --font-display:"Songti SC", Georgia, serif; --font-num:Baskerville, Menlo, serif;
+  --radius:10px; --pad:20px; --gap:16px; --row:36px; --control:38px;
+}

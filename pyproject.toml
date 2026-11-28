@@ -1,0 +1,10 @@
+[project]
+name = "roastsheet"
+version = "1.0.0"
+requires-python = ">=3.12"
+description = "咖啡烘焙批次盲评复检"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
