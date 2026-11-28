@@ -39,7 +39,9 @@ def verify(plan):
             raise AccountingError("资源需求或估计结果异常")
         ids.add(entry.case_id)
     for entry in allocated:
-        if entry.source != "trained":
+        # 只有选定为可信评分（新模型或回放确认可沿用的旧基线）的单据
+        # 才能占用自动分派额度；无可信评分转人工的单据一律不占额度。
+        if entry.source not in {"trained", "incumbent"}:
             raise AccountingError("人工复核或回退单据不能占用自动分派额度")
         actual[entry.resource] += entry.units
     if (

@@ -11,8 +11,10 @@ from .cup_signatures.service import (
     trace,
 )
 from .cupping_gaussian.service import fit, forecast_card
-from .roast_reassessment.service import backcheck, score_card, split
-from .origin_months.service import decide, readiness, review, shift_alerts
+from .roast_reassessment.service import backcheck, paired, score_card, split
+from .origin_months.contracts import Gate
+from .origin_months.service import readiness, review, shift_alerts
+from .blind_panels.score_policy import policy_card, select_group_policies
 from .blind_panels.service import (
     allocate,
     context,
@@ -46,6 +48,21 @@ def plan(packet=None, *, as_of=DEFAULT_DAY, capacity=DEFAULT_BUDGET):
         item for item in signals if bounds.validate_before <= item.record.day <= as_of
     ]
     shifts = review(history, ready)
+    # 各组评分来源必须在同一份未参与训练/校准的回放回执上对打后选定。
+    # paired 已按结果确认日截断，试算日之后补录的回执进不了这份证据。
+    holdout = paired(
+        signals,
+        intake,
+        bounds.calibrate_before,
+        bounds.validate_before,
+        bounds.snapshot - 1,
+        model,
+    )
+    policies = select_group_policies(
+        holdout,
+        model,
+        {cohort: check.status for cohort, check in shifts.groups.items()},
+    )
     current_groups = {}
     historic_groups = {}
     for row in ready:
@@ -55,7 +72,20 @@ def plan(packet=None, *, as_of=DEFAULT_DAY, capacity=DEFAULT_BUDGET):
     decisions = []
     details = {}
     for signal in ready:
-        rules = decide(signal, shifts, assessment.test_passed, history)
+        policy = policies[signal.record.group]
+        missing = tuple(sorted(set(signal.missing) & CRITICAL_FIELDS))
+        if not policy.trusted:
+            # 该组缺少可信评分：整组转人工，不占用自动排杯额度，
+            # 其他组仍按各自评分照常竞争额度。
+            rules = Gate(
+                False,
+                (policy.reason,),
+                "untrusted",
+            )
+        elif missing:
+            rules = Gate(False, ("MISSING_DECISION_FIELD",), "incumbent")
+        else:
+            rules = Gate(True, (), policy.mode)
         estimate = score_card(model, assessment, signal)
         fields = signal.record.reported
         filled = {
@@ -84,6 +114,8 @@ def plan(packet=None, *, as_of=DEFAULT_DAY, capacity=DEFAULT_BUDGET):
             "incumbent_estimate": estimate.prior,
             "trust_reasons": list(rules.reasons),
             "used_source": rules.source,
+            "score_policy": policy.mode,
+            "score_policy_reason": policy.reason,
             "operational_check": operating,
             "operating_context": local,
             "sensitivity": measure_sensitivity(
@@ -104,6 +136,7 @@ def plan(packet=None, *, as_of=DEFAULT_DAY, capacity=DEFAULT_BUDGET):
             "reference_scale": reference_summary(bank),
             "shift_alerts": shift_alerts(shifts),
             "shift_coverage": readiness(shifts),
+            "score_policy": policy_card(policies),
             "workload_review": summarize_workload(result.decisions, details),
             "capacity_review": review_capacity(result),
         },

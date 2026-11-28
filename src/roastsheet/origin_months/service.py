@@ -59,6 +59,12 @@ def review(reference, candidates):
 
 
 def decide(signal, report, assessment_passed, reference):
+    """单点漂移门控（保留用于离线诊断）。
+
+    正式排杯路径已改为 ``blind_panels.score_policy`` 的按组评分选定：
+    漂移状态只作为提示，是否采用评分由共享回放段上的新旧对打决定，
+    不再因为 REGIME_CHANGED/LOW_SUPPORT 整组拦截。
+    """
     notes = []
     if set(signal.missing) & CRITICAL_FIELDS:
         notes.append("MISSING_DECISION_FIELD")

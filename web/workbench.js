@@ -8,6 +8,9 @@ const reasons = {
   CROSS_SHIFT: '作业跨班', BUSINESS_LOCK: '前置条件锁定', TRUST_REVIEW: '需要人工确认', BELOW_ACTION: '低于处置门限',
   MISSING_DECISION_FIELD: '关键字段缺测', BACKTEST_GATE: '回放核验未通过', REGIME_CHANGED: '分布偏移',
   LOW_SUPPORT: '可比样本不足', OUT_OF_REFERENCE: '读数超出参考',
+  REPLAY_LOW_SUPPORT: '组内回放样本不足', REPLAY_SINGLE_CLASS: '回放只有单一类别',
+  NO_GROUP_PRIOR: '缺少组内训练先验', REPLAY_FAVORS_TRAINED: '回放支持新评分',
+  REPLAY_FAVORS_INCUMBENT: '回放支持旧基线', MODEL_UNAVAILABLE: '模型不可用沿用旧基线',
 };
 const nfmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 
@@ -64,8 +67,9 @@ function showDetails(row) {
   const status = node('span', labels[row.status], {'class': `state-label tag-${row.status}`});
   const action = node('p', `${row.cohort} · ${reasons[row.reason] || row.reason}`);
   const list = node('dl', null, {class: 'ticket-values'});
+  const sourceText = { trained: '历史拟合', incumbent: '分组基线', untrusted: '无可信评分·转人工' }[row.source] ?? row.source;
   const items = [['模型估计', displayValue(row)], ['窗口与额度', durationLabel(row)],
-    ['特征参考', evidence.feature_reference], ['采用结果', row.source === 'trained' ? '历史拟合' : '分组基线']];
+    ['特征参考', evidence.feature_reference], ['采用结果', sourceText]];
   if (row.low !== null) items.push(['估计区间', `${number(row.low)} – ${number(row.high)}`]);
   const operation = evidence.operational_check;
   if (operation) items.push([operation.impact_label, number(operation.impact)], [operation.headroom_label, number(operation.headroom)]);
@@ -115,16 +119,22 @@ function renderQueue() {
 }
 
 function replayEvidence() {
-  const { evaluation, drift } = state.data;
+  const { evaluation, drift, signal_ranges } = state.data;
   const overall = evaluation.overall;
   ui.model_line.textContent = state.data.model.algorithm;
   ui.replay_loss.textContent = `${number(overall.loss)} / ${number(overall.reference_loss)}`;
   ui.replay_metric.textContent = evaluation.metric;
   ui.replay_count.textContent = `${evaluation.holdout_cases} 笔回放 · ${evaluation.calibration_cases} 笔校准`;
+  const policy = signal_ranges?.score_policy?.groups ?? {};
+  const modeLabel = { trained: '新评分', incumbent: '旧基线', untrusted: '转人工' };
+  const driftLabel = { STABLE: '参考稳定', WATCH: '持续观察', REGIME_CHANGED: '分布偏移', LOW_SUPPORT: '样本不足', NO_BATCH: '空组' };
   ui.regimes.replaceChildren();
   for (const [name, meta] of Object.entries(drift.groups)) {
-    const status = ({ STABLE: '参考稳定', WATCH: '持续观察', REGIME_CHANGED: '暂停自动', LOW_SUPPORT: '样本不足', NO_BATCH: '空组' })[meta.status];
-    ui.regimes.append(node('li', `${name} · ${status}`, {'data-status': meta.status}));
+    const chosen = policy[name];
+    const text = chosen
+      ? `${name} · ${modeLabel[chosen.mode] ?? chosen.mode} · 回放 ${chosen.replay_support} 笔 · ${driftLabel[meta.status]}`
+      : `${name} · ${driftLabel[meta.status]}`;
+    ui.regimes.append(node('li', text, { 'data-status': chosen?.mode ?? meta.status }));
   }
 }
 

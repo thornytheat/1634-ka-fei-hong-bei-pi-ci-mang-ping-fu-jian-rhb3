@@ -51,9 +51,20 @@ def test_resource_overbooking_will_not_register():
     with pytest.raises(AccountingError, match="人工"):
         verify(
             replace(
-                batch, capacity=10, decisions=(replace(candidate, source="incumbent"),)
+                batch, capacity=10, decisions=(replace(candidate, source="untrusted"),)
             )
         )
+    # 回放确认可沿用的旧基线仍是可信评分，允许占用自动分派额度。
+    trusted_incumbent = replace(candidate, source="incumbent")
+    verify(
+        replace(
+            batch,
+            capacity=10,
+            used=2,
+            resource_use={"g": 2},
+            decisions=(trusted_incumbent,),
+        )
+    )
 
 
 def test_csv_links_each_row_to_its_decision(report):
